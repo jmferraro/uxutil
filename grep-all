@@ -44,9 +44,9 @@ NWORDS=$#
 IDX=0
 for WORD in "$@"; do
   IDX=$((IDX + 1))
-  # -Z keeps names NUL-delimited between stages; final stage prints a plain list
+  # --null (-Z only on linux) keeps names NUL-delimited between stages; final stage prints a plain list
   [[ $IDX -lt $NWORDS ]] \
-    && PIPE="$PIPE | xargs -0 -r grep -F -i -l -Z -e $(shq "$WORD")" \
+    && PIPE="$PIPE | xargs -0 -r grep -F -i -l --null -e $(shq "$WORD")" \
     || PIPE="$PIPE | xargs -0 -r grep -F -i -l -e $(shq "$WORD")"
 done
 
