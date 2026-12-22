@@ -16,6 +16,10 @@ Extraction is version-resilient: it locates the array by the stable
 `spinnerVerbs` resolver (`... .mode==="replace" ...`), not by the minified
 variable name or the first/last verb.
 
+From 2.1.341 the binary holds no JS source, only a precompiled JavaScriptCore
+heap image; the verbs are then read from that image's string table (see
+string_table_verbs).
+
 Usage:
   extract-spinner-verbs.py                 # print single-line comma list to stdout
   extract-spinner-verbs.py -o FILE         # write single-line list to FILE
@@ -34,10 +38,18 @@ import glob
 import os
 import re
 import shutil
+import struct
 import sys
 from datetime import datetime
 
 REF_DEFAULT = "/tmp/claude/spinner.txt"  # regenerable; need not survive a reboot
+
+# A verb in the heap image's string table, as Latin-1 bytes: capitalized, ending
+# in "ing" (or "in'"), hyphenated parts allowed. ANCHOR is a long-standing verb
+# used to find the run of verbs in the table.
+VERB_BYTES = re.compile(rb"[A-Z][a-z\xe0-\xff]+(?:-[a-z]+)*(?:ing|in')")
+ANCHOR = b"Recombobulating"
+ENTRY = 24  # bytes in one StringImpl entry
 
 
 def die(msg):
@@ -95,8 +107,65 @@ def die_out_of_date(path):
         "changed); extract-spinner-verbs.py likely needs to be updated")
 
 
+def table_string(data, entry, delta):
+    """Return the bytes of the StringImpl entry at file offset `entry`.
+
+    `delta` is the entry's virtual address minus its file offset. Returns b""
+    when the entry or its bytes lie outside the file.
+    """
+    if not 0 <= entry <= len(data) - 16:
+        return b""
+    _, length, addr = struct.unpack_from("<IIQ", data, entry)
+    start = addr - delta
+    return data[start:start + length] if start >= 0 else b""
+
+
+def table_run(data, entry, delta, step):
+    """Return the verbs of the entries past `entry`, walking by `step` bytes.
+
+    A single non-verb is skipped; two in a row end the run.
+    """
+    run, misses = [], 0
+    while misses < 2:
+        entry += step
+        s = table_string(data, entry, delta)
+        if VERB_BYTES.fullmatch(s):
+            run.append(s)
+            misses = 0
+        else:
+            misses += 1
+    return run
+
+
+def string_table_verbs(data):
+    """Read the verbs from a JavaScriptCore heap image (claude 2.1.341+).
+
+    The image keeps every string once: a pool of bytes with no separators,
+    indexed by a table of 24-byte StringImpl entries (u32 refcount 1, u32
+    length, u64 virtual address of the bytes, u32 hash and flags, u32 0). The
+    spinner verbs are one run of that table. Each entry with ANCHOR's length is
+    tried as ANCHOR's entry, which fixes the address-to-offset delta; the
+    longest run of verbs around a candidate wins.
+
+    Blind spot: a verb whose string the code also uses earlier sits elsewhere
+    in the table (2.1.341's "Processing"), and a verb not ending in "ing" does
+    not match VERB_BYTES; neither is found.
+    """
+    anchors = [m.start() for m in re.finditer(re.escape(ANCHOR), data)]
+    head = re.escape(struct.pack("<II", 1, len(ANCHOR)))
+    entries = [m.start() for m in re.finditer(head, data)]
+    best = []
+    for at, entry in ((a, e) for a in anchors for e in entries):
+        delta = struct.unpack_from("<Q", data, entry + 8)[0] - at
+        run = (table_run(data, entry, delta, -ENTRY)[::-1] + [ANCHOR]
+               + table_run(data, entry, delta, ENTRY))
+        best = max(best, run, key=len)
+    return [v.decode("latin-1") for v in best]
+
+
 def extract_verbs(path):
-    text = open(path, "rb").read().decode("latin-1")
+    data = open(path, "rb").read()
+    text = data.decode("latin-1")
 
     verbs = []
 
@@ -130,6 +199,10 @@ def extract_verbs(path):
                     best = body
         if best is not None:
             verbs = parse_verbs(best)
+
+    # 2.1.341+: no JS source, only a heap image
+    if not verbs:
+        verbs = string_table_verbs(data)
 
     if not verbs:
         die_out_of_date(path)

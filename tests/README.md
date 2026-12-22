@@ -30,6 +30,11 @@ Prints each failing check, with the output of the run that failed, and a summary
 <br>Tests for [*git-install-hook*](../git/README.md#git-install-hook).  Each test makes a scratch repository and a user config file of its own, with the real global and system git config switched off, so nothing outside the scratch directory is read or touched.  With *TEST* names (e.g. *test_interactive_answers*) only those tests run.
 Prints each failing check, with the output of the run that failed, and a summary of the checks passed and failed; the exit status is 0 only if every check passed.
 
+### test-extract-spinner-verbs.sh
+*tests/test-extract-spinner-verbs.sh \[TEST...\]*
+<br>Tests for [*extract-spinner-verbs.py*](../claude/README.md#extract-spinner-verbspy).  Each test builds a small fixture executable in a scratch directory, modeled on one of the two formats the verbs are stored in (JavaScript source, or the JavaScriptCore heap image of Claude Code 2.1.341 and later), and runs the extractor on it.  *test_installed_claude* runs it on the installed *claude* (read only) to check that the fixtures still match the real format, and is skipped when *claude* is not in *PATH*.  With *TEST* names (e.g. *test_heap_image*) only those tests run.
+Prints each failing check, with the output of the run that failed, and a summary of the checks passed and failed; the exit status is 0 only if every check passed.
+
 ### test-setup-git.sh
 *tests/test-setup-git.sh \[TEST...\]*
 <br>Tests for [*setup-git.sh*](../setup/README.md#setup-gitsh).  Each test runs a copy of the script against a fixture *gitconfig* and a global git config file of its own (*GIT_CONFIG_GLOBAL*), so the real *~/.gitconfig* is never read or touched.  With *TEST* names (e.g. *test_add*) only those tests run.
